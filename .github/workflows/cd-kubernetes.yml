@@ -1,0 +1,72 @@
+name: CD a Kubernetes con rollback (reutilizable)
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: Ambiente de GitHub (puede exigir aprobadores)
+        type: string
+        required: true
+      image-ref:
+        type: string
+        required: true
+      namespace:
+        type: string
+        required: true
+      deployment:
+        type: string
+        required: true
+      container:
+        type: string
+        required: true
+      rollout-timeout:
+        type: string
+        default: 180s
+    secrets:
+      KUBE_CONFIG:
+        description: kubeconfig en base64 del clúster destino
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}-${{ inputs.deployment }}
+      cancel-in-progress: false
+    steps:
+      - uses: azure/setup-kubectl@v4
+
+      - name: Configurar acceso al clúster
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBE_CONFIG }}" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Desplegar nueva imagen
+        run: |
+          kubectl -n "${{ inputs.namespace }}" set image \
+            "deployment/${{ inputs.deployment }}" \
+            "${{ inputs.container }}=${{ inputs.image-ref }}"
+
+      - name: Esperar el rollout
+        id: rollout
+        run: |
+          kubectl -n "${{ inputs.namespace }}" rollout status \
+            "deployment/${{ inputs.deployment }}" \
+            --timeout="${{ inputs.rollout-timeout }}"
+
+      - name: Revertir si el rollout falla
+        if: ${{ failure() && steps.rollout.outcome == 'failure' }}
+        run: |
+          kubectl -n "${{ inputs.namespace }}" rollout undo "deployment/${{ inputs.deployment }}"
+          kubectl -n "${{ inputs.namespace }}" rollout status "deployment/${{ inputs.deployment }}" --timeout=120s
+          echo "::error::El despliegue falló y se revirtió a la versión anterior"
+          exit 1
+
+      - name: Limpiar credenciales
+        if: always()
+        run: rm -f "$HOME/.kube/config"
