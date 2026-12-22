@@ -1,0 +1,51 @@
+# Ejemplo: así llamaría un microservicio a los workflows reutilizables.
+# Copia este archivo a .github/workflows/ci-cd.yml del servicio.
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  ci:
+    uses: TU_USUARIO/github-actions-workflows/.github/workflows/ci-node.yml@main
+    with:
+      node-version: "20"
+      coverage-threshold: 70
+    secrets: inherit
+
+  image:
+    if: github.ref == 'refs/heads/main'
+    needs: ci
+    uses: TU_USUARIO/github-actions-workflows/.github/workflows/build-push-image.yml@main
+    with:
+      image-name: tu-usuario/mi-api
+
+  deploy-dev:
+    needs: image
+    uses: TU_USUARIO/github-actions-workflows/.github/workflows/cd-kubernetes.yml@main
+    with:
+      environment: dev
+      image-ref: ${{ needs.image.outputs.image-ref }}
+      namespace: mi-api-dev
+      deployment: mi-api
+      container: api
+    secrets:
+      KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_DEV }}
+
+  deploy-prod:
+    needs: [image, deploy-dev]
+    uses: TU_USUARIO/github-actions-workflows/.github/workflows/cd-kubernetes.yml@main
+    with:
+      environment: production   # configura "required reviewers" en este ambiente
+      image-ref: ${{ needs.image.outputs.image-ref }}
+      namespace: mi-api-prod
+      deployment: mi-api
+      container: api
+    secrets:
+      KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_PROD }}
