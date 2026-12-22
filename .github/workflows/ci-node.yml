@@ -1,0 +1,71 @@
+name: CI Node.js (reutilizable)
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: Versión de Node.js
+        type: string
+        default: "20"
+      working-directory:
+        description: Carpeta del proyecto
+        type: string
+        default: "."
+      run-lint:
+        type: boolean
+        default: true
+      coverage-threshold:
+        description: Cobertura mínima (porcentaje) para aprobar
+        type: number
+        default: 70
+    secrets:
+      SONAR_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Lint
+        if: ${{ inputs.run-lint }}
+        run: npm run lint --if-present
+
+      - name: Pruebas con cobertura
+        run: npm test -- --coverage --coverageReporters=json-summary --coverageReporters=lcov
+
+      - name: Validar cobertura mínima
+        run: |
+          pct=$(node -e "console.log(require('./coverage/coverage-summary.json').total.lines.pct)")
+          echo "Cobertura de líneas: ${pct}%"
+          awk -v p="$pct" -v t="${{ inputs.coverage-threshold }}" 'BEGIN { exit (p+0 >= t+0) ? 0 : 1 }'
+
+      - name: Análisis SonarQube
+        if: ${{ env.SONAR_TOKEN != '' }}
+        uses: SonarSource/sonarqube-scan-action@v5
+
+      - name: Publicar reporte de cobertura
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: ${{ inputs.working-directory }}/coverage
