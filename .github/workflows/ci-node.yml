@@ -62,7 +62,7 @@ jobs:
 
       - name: Análisis SonarQube
         if: ${{ env.SONAR_TOKEN != '' }}
-        uses: SonarSource/sonarqube-scan-action@v5
+        uses: SonarSource/sonarqube-scan-action@v6
 
       - name: Publicar reporte de cobertura
         uses: actions/upload-artifact@v4
