@@ -2,9 +2,6 @@ name: Validar los workflows de este repositorio
 
 on:
   pull_request:
-    paths:
-      - ".github/workflows/**"
-      - "examples/**"
 
 permissions:
   contents: read
